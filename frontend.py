@@ -188,7 +188,7 @@ def extract_title_from_md(md: str, fallback: str) -> str:
 # -----------------------------
 # Streamlit UI
 # -----------------------------
-st.set_page_config(page_title="LangGraph Blog Writer", layout="wide")
+st.set_page_config(page_title="LangGraph Blog Writer Agent", layout="wide")
 
 st.title("Blog Writing Agent")
 
