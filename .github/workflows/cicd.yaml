@@ -7,7 +7,6 @@ on:
     paths-ignore:
       - "README.md"
 
-  # Allows you to run the workflow manually
   workflow_dispatch:
 
 # Prevent two deployments from running at the same time
@@ -19,6 +18,7 @@ permissions:
   contents: read
 
 jobs:
+
   # ============================================================
   # 1. CONTINUOUS INTEGRATION
   # ============================================================
@@ -99,22 +99,32 @@ jobs:
     runs-on: self-hosted
 
     steps:
+
+      # ----------------------------------------------------------
+      # Docker Hub Login
+      # ----------------------------------------------------------
       - name: Log in to Docker Hub
         uses: docker/login-action@v4
         with:
           username: ${{ secrets.DOCKER_USERNAME }}
           password: ${{ secrets.DOCKER_PASSWORD }}
 
+
+      # ----------------------------------------------------------
+      # Validate Required Application Secrets
+      # ----------------------------------------------------------
       - name: Validate application secrets
         env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           GOOGLE_API_KEY: ${{ secrets.GOOGLE_API_KEY }}
           TAVILY_API_KEY: ${{ secrets.TAVILY_API_KEY }}
-          OPENWEATHER_API_KEY: ${{ secrets.OPENWEATHER_API_KEY }}
-          LANGSMITH_TRACING: ${{ secrets.LANGSMITH_TRACING }}
-          LANGSMITH_ENDPOINT: ${{ secrets.LANGSMITH_ENDPOINT }}
-          LANGSMITH_API_KEY: ${{ secrets.LANGSMITH_API_KEY }}
-          LANGSMITH_PROJECT: ${{ secrets.LANGSMITH_PROJECT }}
         run: |
+
+          if [ -z "$OPENAI_API_KEY" ]; then
+            echo "OPENAI_API_KEY secret is missing."
+            exit 1
+          fi
+
           if [ -z "$GOOGLE_API_KEY" ]; then
             echo "GOOGLE_API_KEY secret is missing."
             exit 1
@@ -125,43 +135,30 @@ jobs:
             exit 1
           fi
 
-          if [ -z "$OPENWEATHER_API_KEY" ]; then
-            echo "OPENWEATHER_API_KEY secret is missing."
-            exit 1
-          fi
-
-          if [ -z "$LANGSMITH_TRACING" ]; then
-            echo "LANGSMITH_TRACING secret is missing."
-            exit 1
-          fi
-
-          if [ -z "$LANGSMITH_ENDPOINT" ]; then
-            echo "LANGSMITH_ENDPOINT secret is missing."
-            exit 1
-          fi
-
-          if [ -z "$LANGSMITH_API_KEY" ]; then
-            echo "LANGSMITH_API_KEY secret is missing."
-            exit 1
-          fi
-
-          if [ -z "$LANGSMITH_PROJECT" ]; then
-            echo "LANGSMITH_PROJECT secret is missing."
-            exit 1
-          fi
-
           echo "All required application secrets are configured."
 
+
+      # ----------------------------------------------------------
+      # Pull Latest Docker Image
+      # ----------------------------------------------------------
       - name: Pull latest Docker image
         env:
           IMAGE_PATH: ${{ secrets.DOCKER_USERNAME }}/${{ secrets.IMAGE_NAME }}
         run: |
           docker pull "${IMAGE_PATH}:main"
 
+
+      # ----------------------------------------------------------
+      # Stop Existing Container
+      # ----------------------------------------------------------
       - name: Stop and remove existing container
         run: |
           docker rm -f stapp 2>/dev/null || true
 
+
+      # ----------------------------------------------------------
+      # Run Streamlit Container
+      # ----------------------------------------------------------
       - name: Run Streamlit container
         env:
           IMAGE_PATH: ${{ secrets.DOCKER_USERNAME }}/${{ secrets.IMAGE_NAME }}
@@ -169,12 +166,6 @@ jobs:
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           GOOGLE_API_KEY: ${{ secrets.GOOGLE_API_KEY }}
           TAVILY_API_KEY: ${{ secrets.TAVILY_API_KEY }}
-          
-
-          
-          
-          
-          
 
         run: |
           docker run -d \
@@ -184,13 +175,12 @@ jobs:
             -e OPENAI_API_KEY \
             -e GOOGLE_API_KEY \
             -e TAVILY_API_KEY \
-            -e OPENWEATHER_API_KEY \
-            -e LANGSMITH_TRACING \
-            -e LANGSMITH_ENDPOINT \
-            -e LANGSMITH_API_KEY \
-            -e LANGSMITH_PROJECT \
             "${IMAGE_PATH}:main"
 
+
+      # ----------------------------------------------------------
+      # Verify Container
+      # ----------------------------------------------------------
       - name: Verify container is running
         run: |
           sleep 10
@@ -208,6 +198,10 @@ jobs:
           echo "The Streamlit container is running."
           docker ps --filter "name=^stapp$"
 
+
+      # ----------------------------------------------------------
+      # Verify Streamlit Health
+      # ----------------------------------------------------------
       - name: Verify Streamlit health endpoint
         run: |
           for attempt in $(seq 1 12); do
@@ -227,11 +221,19 @@ jobs:
           docker logs --tail 100 stapp || true
           exit 1
 
+
+      # ----------------------------------------------------------
+      # Show Application Logs
+      # ----------------------------------------------------------
       - name: Show recent application logs
         if: always()
         run: |
           docker logs --tail 50 stapp 2>/dev/null || true
 
+
+      # ----------------------------------------------------------
+      # Clean Unused Docker Images
+      # ----------------------------------------------------------
       - name: Remove unused Docker images
         if: always()
         run: |
